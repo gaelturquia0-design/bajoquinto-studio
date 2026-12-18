@@ -291,6 +291,19 @@
               <!-- SVG en vivo -->
             </div>
 
+            <!-- Detector automático de acorde en tiempo real -->
+            <div id="customDetectedBox" class="bg-wood-950 border border-emerald-500/35 rounded-xl p-4 flex items-center justify-between gap-3">
+              <div class="space-y-0.5 min-w-0">
+                <div class="text-[10px] font-semibold uppercase tracking-wider text-emerald-400">Acorde detectado</div>
+                <div id="customDetectedChord" class="text-sm font-extrabold text-emerald-200 truncate">Sin cuerdas activas</div>
+                <div id="customDetectedDetail" class="text-[11px] text-stone-400 truncate">Marca al menos una cuerda en la cuadrícula</div>
+              </div>
+              <button id="btnUseDetectedName" onclick="applyDetectedChordName()" disabled
+                class="shrink-0 px-3 py-2 rounded-lg bg-emerald-500/20 hover:bg-emerald-500/30 disabled:opacity-40 disabled:cursor-not-allowed border border-emerald-500/40 text-emerald-200 text-xs font-bold transition">
+                Usar nombre
+              </button>
+            </div>
+
             <div class="bg-wood-950 border border-amber-500/30 rounded-xl p-4 space-y-2">
               <div class="flex items-center justify-between">
                 <span class="text-xs font-semibold uppercase tracking-wider text-amber-400">Notas que suenan (tiempo real)</span>
@@ -526,13 +539,13 @@
         id: 'major4',
         name: 'Mayor Alt (Fa a Si)',
         suffix: '',
-        minR: 4,
+        minR: 0,
         minFret: 1,
         maxFret: 9,
         rangeNoteIdx: [5, 6, 7, 8, 9, 10, 11], // Fa, Fa#, Sol, Sol#, La, La#, Si
         rangeLabel: 'Fa a Si',
-        desc: '(r-3, r-2, r-2, r-4) en 1ª·2ª·3ª·4ª · Solo trastes 1 al 9',
-        calc: (r) => [r - 3, r - 2, r - 2, r - 4]
+        desc: '(r+4, r+5, r+5, r+3) en 1ª·2ª·3ª·4ª · Solo trastes 1 al 9',
+        calc: (r) => [r + 4, r + 5, r + 5, r + 3]
       },
       movil202: {
         id: 'movil202',
@@ -1035,6 +1048,197 @@
     // =====================================================
     // EDITOR PERSONALIZADO A MANO (5x5 INTERACTIVO)
     // =====================================================
+    const DETECT_NOTE_NAMES = ['Do', 'Do#', 'Re', 'Re#', 'Mi', 'Fa', 'Fa#', 'Sol', 'Sol#', 'La', 'Si♭', 'Si'];
+    let lastDetectedChordName = '';
+
+    // Detector automático de acordes para las cuerdas activas del constructor manual
+    function detectCustomChord(frets) {
+      const active = [];
+      for (let sIdx = 0; sIdx < 5; sIdx++) {
+        const val = frets[sIdx];
+        if (typeof val === 'number') {
+          const pc = ((STRINGS[sIdx].openMidi + val) % 12 + 12) % 12;
+          active.push({ sIdx, fret: val, pc, noteName: DETECT_NOTE_NAMES[pc] });
+        }
+      }
+
+      if (active.length === 0) {
+        return {
+          name: 'Sin cuerdas activas',
+          detail: 'Marca al menos una cuerda en la cuadrícula',
+          fillName: ''
+        };
+      }
+
+      // Clases de altura únicas (0-11)
+      const uniquePcs = [];
+      active.forEach(a => {
+        if (!uniquePcs.includes(a.pc)) uniquePcs.push(a.pc);
+      });
+      const uniqueNames = uniquePcs.map(pc => DETECT_NOTE_NAMES[pc]);
+
+      if (uniquePcs.length === 1) {
+        const n = uniqueNames[0];
+        return {
+          name: `Nota suelta: ${n}`,
+          detail: `Solo suena ${n} (${active.length} ${active.length === 1 ? 'cuerda' : 'cuerdas'})`,
+          fillName: n
+        };
+      }
+
+      // 1) Verificar coincidencia exacta con las pisadas móviles conocidas del usuario
+      const f1 = typeof frets[0] === 'number' ? frets[0] : null;
+      const f2 = typeof frets[1] === 'number' ? frets[1] : null;
+      const f3 = typeof frets[2] === 'number' ? frets[2] : null;
+      const f4 = typeof frets[3] === 'number' ? frets[3] : null;
+      const f5 = typeof frets[4] === 'number' ? frets[4] : null;
+
+      if (f1 !== null && f2 !== null && f3 !== null && f5 === null) {
+        // Mayor Alt (4 cuerdas): (r-3, r-2, r-2, r-4) => f4 es raíz
+        if (f4 !== null && f1 === f4 + 1 && f2 === f4 + 2 && f3 === f4 + 2) {
+          const rootName = DETECT_NOTE_NAMES[(STRINGS[3].openMidi + f4) % 12];
+          return {
+            name: `${rootName} mayor`,
+            detail: `Forma Mayor Alt · ${uniqueNames.join(' · ')}`,
+            fillName: rootName
+          };
+        }
+
+        // Formas de 3 cuerdas (1ª, 2ª, 3ª)
+        if (f4 === null) {
+          const rPc = (STRINGS[0].openMidi + f1) % 12;
+          const rName = DETECT_NOTE_NAMES[rPc];
+          if (f2 === f1 - 3 && f3 === f1 - 2) {
+            return {
+              name: `${rName} mayor (sin 5ª)`,
+              detail: `Forma Mayor 3c · ${uniqueNames.join(' · ')}`,
+              fillName: rName
+            };
+          }
+          if (f2 === f1 - 4 && f3 === f1 - 2) {
+            return {
+              name: `${rName} m (sin 5ª)`,
+              detail: `Forma Menor 3c · ${uniqueNames.join(' · ')}`,
+              fillName: `${rName}m`
+            };
+          }
+          if (f2 === f1 && f3 === f1 - 2) {
+            return {
+              name: `${rName}5`,
+              detail: `Forma 5 (Power) · ${uniqueNames.join(' · ')}`,
+              fillName: `${rName}5`
+            };
+          }
+          if (f2 === f1 - 1 && f3 === f1) {
+            const root7 = DETECT_NOTE_NAMES[(STRINGS[2].openMidi + f3) % 12];
+            return {
+              name: `${root7}7 (sin 5ª)`,
+              detail: `Forma 7 (Dom) · ${uniqueNames.join(' · ')}`,
+              fillName: `${root7}7`
+            };
+          }
+          if (f2 === f1 - 2 && f3 === f1 - 1) {
+            const rootMaj7 = DETECT_NOTE_NAMES[(STRINGS[2].openMidi + f3) % 12];
+            return {
+              name: `${rootMaj7}maj7 (sin 5ª)`,
+              detail: `Forma Maj7 · ${uniqueNames.join(' · ')}`,
+              fillName: `${rootMaj7}maj7`
+            };
+          }
+          if (f2 === f1 - 2 && f3 === f1) {
+            return {
+              name: `${rName} (2·0·2)`,
+              detail: `Pisada móvil 2·0·2 · ${uniqueNames.join(' · ')}`,
+              fillName: `${rName}`
+            };
+          }
+        }
+      }
+
+      // 2) Intervalos / díadas cuando solo hay 2 notas distintas
+      if (uniquePcs.length === 2) {
+        const [a, b] = uniquePcs;
+        const diff = (b - a + 12) % 12;
+        const nA = DETECT_NOTE_NAMES[a];
+        const nB = DETECT_NOTE_NAMES[b];
+        const dyadMap = {
+          7: { name: `${nA}5`, detail: `Quinta justa (${nA} · ${nB})`, fillName: `${nA}5` },
+          5: { name: `${nB}5`, detail: `Quinta justa (${nB} · ${nA})`, fillName: `${nB}5` },
+          4: { name: `${nA} mayor (sin 5ª)`, detail: `Tercera mayor (${nA} · ${nB})`, fillName: nA },
+          8: { name: `${nB} mayor (sin 5ª)`, detail: `Tercera mayor (${nB} · ${nA})`, fillName: nB },
+          3: { name: `${nA} m (sin 5ª)`, detail: `Tercera menor (${nA} · ${nB})`, fillName: `${nA}m` },
+          9: { name: `${nB} m (sin 5ª)`, detail: `Tercera menor (${nB} · ${nA})`, fillName: `${nB}m` },
+          10: { name: `${nA}7 (sin 3ª/5ª)`, detail: `Séptima menor (${nA} · ${nB})`, fillName: `${nA}7` },
+          2: { name: `${nB}7 (sin 3ª/5ª)`, detail: `Séptima menor (${nB} · ${nA})`, fillName: `${nB}7` },
+          11: { name: `${nA}maj7 (sin 3ª/5ª)`, detail: `Séptima mayor (${nA} · ${nB})`, fillName: `${nA}maj7` },
+          1: { name: `${nB}maj7 (sin 3ª/5ª)`, detail: `Séptima mayor (${nB} · ${nA})`, fillName: `${nB}maj7` }
+        };
+        if (dyadMap[diff]) return dyadMap[diff];
+      }
+
+      // 3) Plantillas armónicas estándar (completas e incompletas sin 5ª)
+      const templates = [
+        { label: 'mayor', suffix: '', iv: [0, 4, 7] },
+        { label: 'm', suffix: 'm', iv: [0, 3, 7] },
+        { label: '5', suffix: '5', iv: [0, 7] },
+        { label: '7', suffix: '7', iv: [0, 4, 7, 10] },
+        { label: 'maj7', suffix: 'maj7', iv: [0, 4, 7, 11] },
+        { label: 'm7', suffix: 'm7', iv: [0, 3, 7, 10] },
+        { label: 'sus2', suffix: 'sus2', iv: [0, 2, 7] },
+        { label: 'sus4', suffix: 'sus4', iv: [0, 5, 7] },
+        { label: 'dim', suffix: 'dim', iv: [0, 3, 6] },
+        { label: 'aug', suffix: 'aug', iv: [0, 4, 8] },
+        { label: '6', suffix: '6', iv: [0, 4, 7, 9] },
+        { label: 'm6', suffix: 'm6', iv: [0, 3, 7, 9] },
+        { label: 'add9', suffix: 'add9', iv: [0, 2, 4, 7] },
+        // Voces incompletas sin 5ª
+        { label: '7 (sin 5ª)', suffix: '7', iv: [0, 4, 10] },
+        { label: 'maj7 (sin 5ª)', suffix: 'maj7', iv: [0, 4, 11] },
+        { label: 'm7 (sin 5ª)', suffix: 'm7', iv: [0, 3, 10] }
+      ];
+
+      let bestMatch = null;
+      const lowestActive = [...active].sort((a, b) => b.sIdx - a.sIdx)[0];
+
+      for (const rootPc of uniquePcs) {
+        const intervals = uniquePcs.map(pc => (pc - rootPc + 12) % 12).sort((a, b) => a - b);
+        const ivKey = intervals.join(',');
+
+        for (const tpl of templates) {
+          if (tpl.iv.join(',') === ivKey) {
+            const isBass = lowestActive && lowestActive.pc === rootPc ? 2 : 0;
+            const score = (tpl.iv.length === uniquePcs.length ? 10 : 5) + isBass;
+            if (!bestMatch || score > bestMatch.score) {
+              const rName = DETECT_NOTE_NAMES[rootPc];
+              bestMatch = {
+                score,
+                name: `${rName} ${tpl.label}`.trim(),
+                detail: `Notas: ${uniqueNames.join(' · ')}`,
+                fillName: `${rName}${tpl.suffix}`
+              };
+            }
+          }
+        }
+      }
+
+      if (bestMatch) {
+        return { name: bestMatch.name, detail: bestMatch.detail, fillName: bestMatch.fillName };
+      }
+
+      return {
+        name: 'Combinación personalizada',
+        detail: `Notas: ${uniqueNames.join(' · ')}`,
+        fillName: uniqueNames.join('-')
+      };
+    }
+
+    function applyDetectedChordName() {
+      if (!lastDetectedChordName) return;
+      document.getElementById('customChordName').value = lastDetectedChordName;
+      updateCustomView();
+      showToast(`Nombre actualizado a "${lastDetectedChordName}"`);
+    }
+
     function shiftCustomLowFret(delta) {
       const next = Math.max(0, Math.min(MAX_FRET - 4, state.customLowFret + delta));
       if (next === state.customLowFret) return;
@@ -1213,7 +1417,18 @@
 
     function updateCustomView() {
       renderCustomInteractiveGrid();
-      const name = (document.getElementById('customChordName').value || 'Mi Pisada').trim();
+
+      const detected = detectCustomChord(state.customStrings);
+      lastDetectedChordName = detected.fillName;
+      document.getElementById('customDetectedChord').textContent = detected.name;
+      document.getElementById('customDetectedDetail').textContent = detected.detail;
+      const btnUse = document.getElementById('btnUseDetectedName');
+      if (btnUse) btnUse.disabled = !detected.fillName;
+
+      const inputVal = (document.getElementById('customChordName').value || '').trim();
+      const name = (inputVal && inputVal !== 'Mi Pisada')
+        ? inputVal
+        : (detected.fillName || inputVal || 'Mi Pisada');
       document.getElementById('customPreviewSvgWrap').innerHTML = createCustomDiagramSVG(name);
 
       const sounding = [];
