@@ -1,0 +1,12 @@
+{
+  "background_color": "#ffffff",
+  "dir": "ltr",
+  "display": "standalone",
+  "name": "bajo quinto st",
+  "orientation": "any",
+  "scope": "/",
+  "short_name": "bajo_quinto",
+  "start_url": "/",
+  "theme_color": "#ffffff",
+  "id": "com.bajoquinto.studio"
+}
